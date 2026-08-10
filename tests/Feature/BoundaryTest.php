@@ -57,15 +57,35 @@ it('mentions no commerce module but the one it presents', function () {
 it('imports only namespaces the presented module publishes for a consumer', function () {
     $published = ['Actions', 'Data', 'Enums', 'Exceptions', 'Queries', 'Support'];
 
+    // This package's own root, read from the manifest rather than written out,
+    // so the test says "anything that is not ours" as a property.
+    $composer = json_decode(
+        (string) file_get_contents(dirname(__DIR__, 2).'/composer.json'),
+        true,
+        512,
+        JSON_THROW_ON_ERROR,
+    );
+
+    $own = (string) array_key_first($composer['autoload']['psr-4']);
+
     foreach (sourceFiles() as $path) {
         preg_match_all(
-            '/^use\s+Liberu\\\\Ecommerce\\\\\w+\\\\(\w+)\\\\/m',
+            '/^use\s+(Liberu\\\\Ecommerce\\\\[^;\s]+);/m',
             (string) file_get_contents($path),
             $matches,
         );
 
-        foreach ($matches[1] as $segment) {
-            expect($segment)->toBeIn($published, basename($path).' imports from a namespace that is not published for consumers');
+        foreach ($matches[1] as $imported) {
+            if (str_starts_with($imported.'\\', $own)) {
+                continue;
+            }
+
+            $segments = explode('\\', $imported);
+
+            expect($segments[3] ?? '')->toBeIn(
+                $published,
+                basename($path).' imports from a namespace that is not published for consumers',
+            );
         }
     }
 });

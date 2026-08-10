@@ -145,7 +145,10 @@ it('keeps a reason to a slug so nothing that needs redacting reaches the event l
 });
 
 it('needs an actor on every operator route even when the host configured no guard', function () {
-    $number = returnIn('requested');
+    // No fixture is built first, deliberately: `actingAs` persists for the rest
+    // of a test, so a suite that raised a return here would be asserting that an
+    // *authenticated* request is refused, which is not the claim.
+    $number = 'RMA-000000000000';
 
     test()->getJson(api('/staff/returns'))->assertUnauthorized();
     test()->getJson(api('/staff/returns/'.$number))->assertUnauthorized();
