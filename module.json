@@ -1,0 +1,39 @@
+{
+  "$schema": "https://schemas.liberu.dev/module/v1.json",
+  "name": "ecommerce-returns-api",
+  "display_name": "Ecommerce Returns API",
+  "description": "Optional HTTP presentation for the Returns module. A shopper surface that may start a return and advance no other clock, and an operator surface over approval, receipt, inspection and resolution where recording money is its own token grant. Eligibility, tenancy and the shopper's identity are resolved by the host and never accepted from a body. Registers nothing until the host opts a group in.",
+  "version": "0.1.0",
+  "category": "adapter",
+  "provider": "Liberu\\Ecommerce\\Returns\\Api\\ReturnsApiServiceProvider",
+  "requires": {
+    "php": "^8.5",
+    "laravel": "^13.0",
+    "packages": {
+      "liberusoftware/ecommerce-returns": "^0.1"
+    }
+  },
+  "capabilities": [
+    "ecommerce.returns.api"
+  ],
+  "default_enabled": false,
+  "features": [
+    "A shopper surface that may start a return and advance nothing else",
+    "Approval, receipt, inspection, refusal and resolution refused to a shopper by name",
+    "Eligibility resolved by the host, never asserted by a caller",
+    "A line the host did not resolve is a line with nothing returnable",
+    "Authorisation numbers minted by the module, never chosen by a client",
+    "Every failed lookup answered identically, so a guess confirms nothing",
+    "Recording money is its own token scope, not part of the operator grant",
+    "A refund amount accepted as minor units or as a decimal string, converted without a float",
+    "No free text anywhere: reasons are slugs and references are opaque tokens",
+    "Amendable and permanent refusals told apart by the domain's own message factories",
+    "Expiry never published over HTTP, because the module publishes no ability for it",
+    "The shopper projection carries no tenant, no actor and no refund reference",
+    "Per-group route opt-in",
+    "OpenAPI 3.1 specification fragment held against the registered routes",
+    "Per-operation token scopes",
+    "Configurable rate limiting",
+    "Structured operation logging that never records an authorisation number"
+  ]
+}

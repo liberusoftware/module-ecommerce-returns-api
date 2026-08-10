@@ -1,0 +1,108 @@
+<?php
+
+use Symfony\Component\Finder\Finder;
+
+/*
+ * What this package is allowed to know about.
+ *
+ * The rule the fleet settled in wave five is that a commerce module imports no
+ * sibling commerce module: everything that crosses is an identifier or a value
+ * already resolved. This package presents exactly one module and must mention
+ * no other.
+ *
+ * Every assertion below is written as a *general* property — every commerce
+ * namespace this package mentions is its own — rather than as a list of names
+ * it must not mention. The check the fleet runs is a text grep over `src/`, and
+ * a test that spells out a forbidden token puts that token in the repository in
+ * order to look for it. That has cost this fleet two red builds already.
+ */
+
+/** @return list<string> */
+function sourceFiles(): array
+{
+    $paths = [];
+
+    foreach (Finder::create()->files()->in(dirname(__DIR__, 2).'/src')->name('*.php') as $file) {
+        $paths[] = (string) $file->getRealPath();
+    }
+
+    return $paths;
+}
+
+it('mentions no commerce module but the one it presents', function () {
+    $mentioned = [];
+
+    foreach (sourceFiles() as $path) {
+        preg_match_all('/Liberu\\\\Ecommerce\\\\(\w+)/', (string) file_get_contents($path), $matches);
+
+        $mentioned = [...$mentioned, ...$matches[1]];
+    }
+
+    expect($mentioned)->not->toBeEmpty();
+
+    expect(array_values(array_unique($mentioned)))->toBe(['Returns']);
+});
+
+/*
+ * A transport reaches a module through what that module publishes for the
+ * purpose — its actions, its queries, its read models, its enumerations. It
+ * does not reach past those into the namespace where the rows live, because a
+ * transport coupled to somebody else's rows breaks the day a column is renamed,
+ * and because a read model is the thing whose shape the module promised to
+ * keep.
+ *
+ * Asserted as a property of every import in the package rather than as one
+ * forbidden name, for the reason given at the top of this file.
+ */
+it('imports only namespaces the presented module publishes for a consumer', function () {
+    $published = ['Actions', 'Data', 'Enums', 'Exceptions', 'Queries', 'Support'];
+
+    foreach (sourceFiles() as $path) {
+        preg_match_all(
+            '/^use\s+Liberu\\\\Ecommerce\\\\\w+\\\\(\w+)\\\\/m',
+            (string) file_get_contents($path),
+            $matches,
+        );
+
+        foreach ($matches[1] as $segment) {
+            expect($segment)->toBeIn($published, basename($path).' imports from a namespace that is not published for consumers');
+        }
+    }
+});
+
+it('registers no listener, because subscribing to another module\'s event is an import', function () {
+    // The host is the only place entitled to know that two modules exist. It
+    // subscribes and calls the other module's action; nothing here reaches
+    // sideways.
+    foreach (sourceFiles() as $path) {
+        expect((string) file_get_contents($path))->not->toContain('Event::listen');
+    }
+});
+
+it('ships no framework provider registration, so installing it boots nothing', function () {
+    $composer = json_decode(
+        (string) file_get_contents(dirname(__DIR__, 2).'/composer.json'),
+        true,
+        512,
+        JSON_THROW_ON_ERROR,
+    );
+
+    expect($composer['extra']['laravel']['providers'] ?? [])->toBe([]);
+});
+
+it('names the same package in its manifest as in its requirements', function () {
+    $root = dirname(__DIR__, 2);
+
+    $composer = json_decode((string) file_get_contents($root.'/composer.json'), true, 512, JSON_THROW_ON_ERROR);
+    $module = json_decode((string) file_get_contents($root.'/module.json'), true, 512, JSON_THROW_ON_ERROR);
+
+    $required = array_filter(
+        $composer['require'],
+        fn (string $package): bool => str_starts_with($package, 'liberusoftware/'),
+        ARRAY_FILTER_USE_KEY,
+    );
+
+    expect($module['requires']['packages'])->toBe($required)
+        ->and($composer['version'])->toBe($module['version'])
+        ->and($composer['extra']['liberu']['name'])->toBe($module['name']);
+});

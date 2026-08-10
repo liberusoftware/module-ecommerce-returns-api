@@ -1,0 +1,1156 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Ecommerce Returns API",
+    "version": "0.1.0",
+    "summary": "Starting a return, working one, and writing down that money went back — with the shopper's reach deliberately limited to the first of those.",
+    "description": "A fragment, not a whole document: this package presents one module and a host merges this into whatever else it serves.\n\n**A return is a workflow with goods in it, and it has more than one clock.** `requested`, `approved`, `received`, `inspected`, `resolved`, with `refused`, `cancelled` and `expired` as the three ways it stops. Eight of the fifty-six ordered pairs are legal; the whole table is published on the transitions operation as `x-liberu-transitions` so a client can be written against it rather than discovering it by being refused. **A refused move is a `409`.** The body was valid and there is nothing in it to correct, and the module wrote nothing — not the status, not the timestamp, not a history row, not an event — so it is certainly not a `500`.\n\n**A shopper may advance exactly one clock.** `POST /returns` is the whole of the customer group's writing, and it opens a return in `requested`. Approving, receiving, inspecting, refusing, cancelling and resolving are all in the other group, and recording that money went back is behind a scope of its own that the operator grant does not include. Nothing reachable with a shopper credential sets an amount, chooses a reference, or causes an authorisation.\n\n**Eligibility is an input and never a lookup, and a caller does not supply it.** Whether a unit may come back is arithmetic over counters that live in whatever owns order lines. The host resolves it before the request reaches this package, from its own middleware; a line the host did not resolve is a line with nothing returnable, and asking for any of it is a `422` in the module's own words. A body carrying `returnable_quantity`, `customer_id`, `team_id`, `store_id` or `order_id` is **refused** rather than ignored, because a caller that sends one and gets a `201` has been told something untrue about what was written.\n\n**The authorisation number is minted here and is never chosen by a client.** It is `RMA-` and twelve hex characters from the platform's random source. It is close enough to a credential to be treated as one: **every failed lookup answers identically**, whether the number names nothing, names another shopper's return, or names another team's. A differing answer would turn a guess into an oracle. The rate limiter is the other half of that control and it is on by default.\n\n**Expiry is not publishable over HTTP.** A return whose goods never arrived expires, and that is a fact about elapsed time which a host's schedule discovers by reading the module's overdue query. The module publishes no ability for it, and an endpoint over an ability nobody granted is an endpoint whose authorization answer nobody chose. `x-liberu-publishable-transitions` says which three destinations this API will accept.\n\n**Money is recorded, never moved.** `POST /staff/returns/{number}/refunds` writes down an amount and an opaque reference for a movement somebody else already made; it calls nothing and knows nothing about how the money was taken. It refuses an amount against a return that has taken delivery of nothing, and it caps nothing, because this module holds no line prices and a cap it invented would be the figure a refund was computed from.\n\n**Money is always an object** — `{\"minor\": 1999, \"currency\": \"GBP\", \"exponent\": 2, \"decimal\": \"19.99\"}` — and `decimal` is a string, because a JSON number is a float in most parsers and `19.99` does not exist as one. An amount may be sent as `amount_minor` or as `amount_decimal`; the decimal is converted by string arithmetic, and a value more precise than its currency is refused rather than rounded.\n\n**There is no free text anywhere in this API.** A return reason is a closed set of slugs, a transition reason is a slug of at most sixty-four characters, and a refund reference admits no whitespace. The module keeps one free-text field on a return line and contains it by rule; nothing here writes it and nothing here reads it back.\n\nThere are two projections of a return and the smaller one is the shopper's. It is not the operator's response with fields blanked — it is a different schema, so that adding something to the operator's view cannot leak it by default. A shopper does not get the row id, the tenant, the store, the inspection dispositions, or the refund reference.\n\nWhich of these operations exist at all is the deployment's decision. Every operation carries `x-liberu-route-group`, and a group the host has not named in `returns-api.groups` is not registered — its paths answer `404` rather than `403`.\n\nVersioning is by path. `{version}` is a configuration value and route names carry the same segment, so a host serving two versions side by side publishes the config twice over rather than renaming anybody's routes.",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    },
+    "contact": {
+      "name": "Liberu Software",
+      "url": "https://liberusoftware.com"
+    }
+  },
+  "servers": [
+    {
+      "url": "/{prefix}/{version}",
+      "description": "Wherever the host mounted the groups. Both segments are configuration.",
+      "variables": {
+        "prefix": {
+          "default": "api",
+          "description": "`returns-api.prefix`."
+        },
+        "version": {
+          "default": "v1",
+          "description": "`returns-api.version`. Route names carry the same segment."
+        }
+      }
+    }
+  ],
+  "paths": {
+    "/returns": {
+      "post": {
+        "operationId": "returns.customer.start",
+        "summary": "Ask to send something back",
+        "description": "The shopper's only write, and it advances one clock: the return is opened `requested` and nothing else about it moves. No quantity is authorised, no goods are expected, and no money is recorded.\n\nTwo facts come from the caller — which order line, and how many — plus a reason from a closed set. Everything else is resolved by the host before this is reached, including what is still returnable. A line the host did not resolve has nothing returnable and asking for any of it is refused.\n\nThe authorisation number in the response was minted here. A body naming one is refused.",
+        "tags": ["Shopper"],
+        "deprecated": false,
+        "x-liberu-deprecation": {
+          "since": null,
+          "sunset": null,
+          "successor": null
+        },
+        "x-liberu-route-group": "customer",
+        "x-liberu-anonymous": false,
+        "security": [
+          {
+            "returnsToken": ["returns:customer.write"]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The return, as the shopper sees it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["data"],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CustomerReturn"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/returns/{number}": {
+      "get": {
+        "operationId": "returns.customer.read",
+        "summary": "Read one return back",
+        "description": "Scoped to the shopper the host resolved, and to nobody when it resolved none.\n\n**Every way this can fail produces the same answer, byte for byte**: a number that names no return, one that names another shopper's, one that names another team's. The number is minted from the platform's random source and a differing answer would make it enumerable.",
+        "tags": ["Shopper"],
+        "deprecated": false,
+        "x-liberu-deprecation": {
+          "since": null,
+          "sunset": null,
+          "successor": null
+        },
+        "x-liberu-route-group": "customer",
+        "x-liberu-anonymous": false,
+        "security": [
+          {
+            "returnsToken": ["returns:customer.read"]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Number"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The return, as the shopper sees it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["data"],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CustomerReturn"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/staff/returns": {
+      "get": {
+        "operationId": "returns.staff.index",
+        "summary": "The returns open for work",
+        "description": "In the actor's own team, which is read off the actor and is never a parameter. `store_id` narrows within it and cannot widen past it, and an actor in no team is refused before any query runs.\n\nThis is the only listing published. The module has four other queries, none of which takes a team, and exposing one would make this package a second place the tenancy rule is written.",
+        "tags": ["Operator"],
+        "deprecated": false,
+        "x-liberu-deprecation": {
+          "since": null,
+          "sunset": null,
+          "successor": null
+        },
+        "x-liberu-route-group": "staff",
+        "x-liberu-anonymous": false,
+        "security": [
+          {
+            "returnsToken": ["returns:staff.read"]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "store_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Narrows within the actor's team. It cannot widen past it."
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Bounded by `returns-api.pagination.max_per_page`."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of returns, in the framework's paginator shape.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["data"],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/StaffReturn"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/staff/returns/{number}": {
+      "get": {
+        "operationId": "returns.staff.read",
+        "summary": "One return, in whatever state",
+        "description": "By its number, never by a row id.\n\nA return belonging to another team answers exactly as one that does not exist. That is stricter than the fleet's sibling API over orders, and the difference is that a number here is minted to be quoted: telling one team's operator that another team's number is real turns a shared support queue into an enumeration surface.",
+        "tags": ["Operator"],
+        "deprecated": false,
+        "x-liberu-deprecation": {
+          "since": null,
+          "sunset": null,
+          "successor": null
+        },
+        "x-liberu-route-group": "staff",
+        "x-liberu-anonymous": false,
+        "security": [
+          {
+            "returnsToken": ["returns:staff.read"]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Number"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/StaffReturn"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/staff/returns/{number}/approval": {
+      "post": {
+        "operationId": "returns.staff.approve",
+        "summary": "Authorise the return",
+        "description": "For a quantity of the merchant's choosing. Approval is not a rubber stamp on the request: a shopper asks for five and the merchant agrees to three, and both numbers are kept, so the shortfall stays visible instead of the request being quietly rewritten.\n\nLess than was asked for is allowed; more is refused with a `409`, because authorising more invents a request the shopper never made and those units then arrive, get received, and turn into a refund nobody agreed to.\n\n`goods_due_by` is supplied and never computed. How long a shopper gets to post something back is merchant policy, and a default here would have written somebody's returns policy into a constant. Send none and the return simply never appears in the host's expiry sweep.",
+        "tags": ["Operator"],
+        "deprecated": false,
+        "x-liberu-deprecation": {
+          "since": null,
+          "sunset": null,
+          "successor": null
+        },
+        "x-liberu-route-group": "staff",
+        "x-liberu-anonymous": false,
+        "security": [
+          {
+            "returnsToken": ["returns:staff.write"]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Number"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/StaffReturn"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/staff/returns/{number}/transitions": {
+      "post": {
+        "operationId": "returns.staff.transition",
+        "summary": "Close the return: refused, cancelled or resolved",
+        "description": "The three moves that are a decision and nothing else — no quantities, no goods, no money. The other clocks have their own operations because each carries numbers with it, and expiry has none at all.\n\n`x-liberu-transitions` is the module's whole table, so a client can be written against it. `x-liberu-publishable-transitions` is the subset this operation accepts; anything else is a `422` on the field rather than a `409`, because it is not a move that was refused, it is a move this API does not publish.\n\nEvery refusal from the module here is a `409`, and the module wrote nothing when it refused.\n\n`reason` is a slug of at most sixty-four characters. The module's event logger copies it, and a text box next to an event logger is where a shopper's email address gets typed into a log line.",
+        "tags": ["Operator"],
+        "deprecated": false,
+        "x-liberu-deprecation": {
+          "since": null,
+          "sunset": null,
+          "successor": null
+        },
+        "x-liberu-route-group": "staff",
+        "x-liberu-anonymous": false,
+        "x-liberu-transitions": {
+          "requested": ["approved", "refused", "cancelled"],
+          "approved": ["received", "cancelled", "expired"],
+          "refused": [],
+          "cancelled": [],
+          "expired": [],
+          "received": ["inspected"],
+          "inspected": ["resolved"],
+          "resolved": []
+        },
+        "x-liberu-publishable-transitions": ["refused", "cancelled", "resolved"],
+        "security": [
+          {
+            "returnsToken": ["returns:staff.write"]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Number"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransitionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/StaffReturn"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/staff/returns/{number}/receipts": {
+      "post": {
+        "operationId": "returns.staff.receive",
+        "summary": "Take delivery of goods",
+        "description": "**Quantities are deltas, never totals.** A return that comes back in two parcels is received twice, with two and then three, never with two and then five. The module's counters are append-only and so is whatever the host raises on the far side from this, so a total posted twice is double the goods.\n\nThree disagreements are possible at a receiving desk and each gets its own answer. Fewer arriving than were authorised is **allowed** and not even unusual — the shortfall stays on the line and the units that never came are simply never resolvable. More arriving is a **`409`**: an operator raises the authorisation and the same parcel goes through unchanged. Goods naming a line this return never asked for are a **`422`**: no amendment to this return makes that parcel belong to it, so quarantine it and raise a request that covers it.\n\nThe first receipt moves the return to `received`. Later ones write quantities without a transition, because a second parcel is not a second state.",
+        "tags": ["Operator"],
+        "deprecated": false,
+        "x-liberu-deprecation": {
+          "since": null,
+          "sunset": null,
+          "successor": null
+        },
+        "x-liberu-route-group": "staff",
+        "x-liberu-anonymous": false,
+        "security": [
+          {
+            "returnsToken": ["returns:staff.write"]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Number"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceiptRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/StaffReturn"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/staff/returns/{number}/inspection": {
+      "post": {
+        "operationId": "returns.staff.inspect",
+        "summary": "Say what condition the goods are in",
+        "description": "A returned unit is not automatically saleable, which is the entire reason this step exists: an unopened box goes back on the shelf and a worn one does not, and one number cannot say that.\n\n**Nothing here writes stock.** The module publishes what was concluded and whoever owns the ledger takes the movement, because a warehouse that quarantines returns for a week and one that puts them back at the desk are both correct.\n\n`restockable + rejected` may be less than what arrived — an inspection that has not finished is a real state and `uninspected_quantity` reports the gap. It may never be more: a disposition is a statement about goods somebody physically has.\n\nRecording a disposition closes the return to further goods. A late parcel is then a new request with its own authorisation.",
+        "tags": ["Operator"],
+        "deprecated": false,
+        "x-liberu-deprecation": {
+          "since": null,
+          "sunset": null,
+          "successor": null
+        },
+        "x-liberu-route-group": "staff",
+        "x-liberu-anonymous": false,
+        "security": [
+          {
+            "returnsToken": ["returns:staff.write"]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Number"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InspectionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/StaffReturn"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/staff/returns/{number}/refunds": {
+      "post": {
+        "operationId": "returns.staff.refund",
+        "summary": "Write down that money went back",
+        "description": "**Record, not refund.** The host moves the money and hands the resulting reference here, in that order. This calls nothing, knows nothing about how the money was taken, and its event is past tense.\n\n**This operation has its own scope**, `returns:refunds.write`, which the operator grant does not include. Authorising a return and writing a figure into the record an accountant reconciles against a bank are different-sized mistakes, and a deployment that wants one credential for both has to say so.\n\nThe amount is `amount_minor` **or** `amount_decimal`, exactly one of the two. A decimal is converted by string arithmetic — `19.99` becomes `1999`, where multiplying by a hundred and casting gives `1998` — and a value more precise than its currency is refused rather than rounded.\n\nRefused with a `409` against a return that has taken delivery of nothing: money going back follows goods coming back, and an approved return whose parcel never arrives expires rather than resolving. When to refund inside that loop is merchant policy and both receipt and post-inspection are accepted.\n\nNothing caps the amount. A cap would be line price times quantity, and this module holds no line prices; a copy it kept would be the figure a refund was computed from on the day it disagreed.",
+        "tags": ["Operator", "Money"],
+        "deprecated": false,
+        "x-liberu-deprecation": {
+          "since": null,
+          "sunset": null,
+          "successor": null
+        },
+        "x-liberu-route-group": "staff",
+        "x-liberu-anonymous": false,
+        "security": [
+          {
+            "returnsToken": ["returns:refunds.write"]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Number"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/StaffReturn"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "returnsToken": {
+        "type": "oauth2",
+        "description": "Whatever the host's actor answers to `tokenCan()` — Sanctum abilities, Passport scopes, or an implementation of the deployment's own. A first-party caller with a session carries no scope list at all and is governed by the module's policy alone.\n\nThe scope check is a narrowing and never a widening: the policy still decides on every operator operation, and a token carrying every scope gets exactly the access its owner has.",
+        "flows": {
+          "clientCredentials": {
+            "tokenUrl": "/oauth/token",
+            "scopes": {
+              "returns:customer.read": "Read a return the host has resolved this shopper as owning.",
+              "returns:customer.write": "Start a return. This is the whole of a shopper's writing.",
+              "returns:staff.read": "Read the returns open for work, and any one of them by number.",
+              "returns:staff.write": "Authorise, receive, inspect, refuse, cancel and resolve. Not money.",
+              "returns:refunds.write": "Write down that money went back. Deliberately separate from the rest of the operator grant."
+            }
+          }
+        }
+      }
+    },
+    "parameters": {
+      "Number": {
+        "name": "number",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]{1,32}$"
+        },
+        "description": "The authorisation number. `RMA-` and twelve hex characters, minted by the module from the platform's random source. A client never chooses one, and every failed lookup answers identically."
+      }
+    },
+    "schemas": {
+      "Money": {
+        "type": "object",
+        "description": "One amount. The minor units are the truth; the exponent is what lets a consumer render them without a currency table; the decimal is there so nobody on the far side has to divide, because dividing is where the float comes back.",
+        "required": ["minor", "currency", "exponent", "decimal"],
+        "additionalProperties": false,
+        "properties": {
+          "minor": {
+            "type": "integer",
+            "description": "An integer count of the currency's smallest unit."
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "exponent": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "decimal": {
+            "type": "string",
+            "description": "A **string**, always. A JSON number is a float in most parsers and 19.99 does not exist as one."
+          }
+        }
+      },
+      "ReturnStatus": {
+        "type": "string",
+        "description": "Where the return is. Five clocks and three ways it stops.",
+        "enum": [
+          "requested",
+          "approved",
+          "refused",
+          "cancelled",
+          "expired",
+          "received",
+          "inspected",
+          "resolved"
+        ]
+      },
+      "ReturnReason": {
+        "type": "string",
+        "description": "Why something is coming back — a closed set of slugs, not a sentence. A reason is evidence: it is what a merchant groups by to find the batch that is faulty and the courier that keeps arriving late, and free text answers none of that because nobody types the same sentence twice.",
+        "enum": [
+          "faulty",
+          "damaged_in_transit",
+          "wrong_item_sent",
+          "not_as_described",
+          "arrived_late",
+          "no_longer_wanted",
+          "better_price_elsewhere"
+        ]
+      },
+      "RefundKind": {
+        "type": "string",
+        "description": "Which of four genuinely different things the merchant did. A store credit is a liability still owed, a tender refund is cash that has left, an exchange is neither. None of these names anything that moves money.",
+        "enum": ["tender", "store_credit", "exchange", "manual"]
+      },
+      "ReturnRequest": {
+        "type": "object",
+        "description": "What a shopper sends. Nothing about who they are, which order it is, what is still returnable, or what anything is called: all of that is resolved by the host before this arrives, and a body carrying any of it is refused rather than ignored.",
+        "required": ["lines"],
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/ReturnRequestLine"
+            }
+          }
+        }
+      },
+      "ReturnRequestLine": {
+        "type": "object",
+        "description": "Three fields, and that is the whole of a shopper's say. There is no free-text field here: the module keeps one on a return line and this API writes to it from nowhere.",
+        "required": ["order_line_id", "quantity", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "order_line_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "A stable, public identifier held by whoever owns order lines. This module stores it as a number and joins nothing to it."
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ReturnReason"
+          }
+        }
+      },
+      "ApprovalRequest": {
+        "type": "object",
+        "description": "Authorise the return. Everything is optional: with no quantities each line is authorised for what was asked, and with no window the return never becomes overdue.",
+        "additionalProperties": false,
+        "properties": {
+          "quantities": {
+            "type": "object",
+            "description": "Order line id to authorised quantity. Less than was requested is allowed; more is a conflict.",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "goods_due_by": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When the goods have to arrive by. Supplied, never computed — how long a shopper gets is merchant policy."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ReasonSlug"
+          }
+        }
+      },
+      "TransitionRequest": {
+        "type": "object",
+        "required": ["to"],
+        "additionalProperties": false,
+        "properties": {
+          "to": {
+            "type": "string",
+            "enum": ["refused", "cancelled", "resolved"],
+            "description": "One of the three destinations this operation publishes. See `x-liberu-publishable-transitions`."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ReasonSlug"
+          }
+        }
+      },
+      "ReceiptRequest": {
+        "type": "object",
+        "required": ["receipts"],
+        "additionalProperties": false,
+        "properties": {
+          "receipts": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "required": ["order_line_id", "quantity"],
+              "additionalProperties": false,
+              "properties": {
+                "order_line_id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "quantity": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "A **delta**. A second parcel is another receipt of two, never a correction to four."
+                }
+              }
+            }
+          }
+        }
+      },
+      "InspectionRequest": {
+        "type": "object",
+        "required": ["dispositions"],
+        "additionalProperties": false,
+        "properties": {
+          "dispositions": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "required": ["order_line_id", "restockable"],
+              "additionalProperties": false,
+              "properties": {
+                "order_line_id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "restockable": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "How many are saleable again. A statement, not a stock movement."
+                },
+                "rejected": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "default": 0
+                }
+              }
+            }
+          }
+        }
+      },
+      "RefundRequest": {
+        "type": "object",
+        "description": "An amount and an opaque reference for money somebody else already moved. Exactly one of `amount_minor` and `amount_decimal`.",
+        "additionalProperties": false,
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "amount_decimal": {
+            "type": "string",
+            "pattern": "^\\d+(?:\\.\\d+)?$",
+            "description": "Converted by string arithmetic. More precision than the currency holds is refused rather than rounded, so the rounding stays a decision somebody made."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RefundKind"
+          },
+          "tax_minor": {
+            "type": ["integer", "null"],
+            "minimum": 0,
+            "description": "Tax is an input in the strongest sense. Nothing here derives it, looks one up, or knows a jurisdiction."
+          },
+          "tax_rate_bp": {
+            "type": ["integer", "null"],
+            "minimum": 0,
+            "maximum": 100000
+          },
+          "reference": {
+            "type": ["string", "null"],
+            "maxLength": 191,
+            "pattern": "^[A-Za-z0-9_.:/-]+$",
+            "description": "Whatever the host calls this movement. Never parsed, here or in the module, and never published to a shopper. No whitespace, so it cannot become the free-text field the rest of this API refuses."
+          }
+        }
+      },
+      "ReasonSlug": {
+        "type": ["string", "null"],
+        "maxLength": 64,
+        "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+        "description": "A slug, not a sentence. The module's event logger copies this value, and a text box next to an event logger is where somebody's personal details get typed into a log line."
+      },
+      "StaffReturn": {
+        "type": "object",
+        "description": "The operator's view: everything the module publishes about a return.",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "number": {
+            "type": "string"
+          },
+          "order_id": {
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReturnStatus"
+          },
+          "team_id": {
+            "type": ["integer", "null"]
+          },
+          "store_id": {
+            "type": ["integer", "null"]
+          },
+          "customer_id": {
+            "type": ["integer", "null"]
+          },
+          "currency": {
+            "type": "string"
+          },
+          "exponent": {
+            "type": "integer"
+          },
+          "goods_due_by": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "received_quantity": {
+            "type": "integer"
+          },
+          "restockable_quantity": {
+            "type": "integer"
+          },
+          "refunded": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StaffLine"
+            }
+          },
+          "refunds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Refund"
+            }
+          }
+        }
+      },
+      "StaffLine": {
+        "type": "object",
+        "description": "All six quantities and all three derived counts, exactly as the module computes them. They are carried rather than recomputed so that no consumer subtracts anything and gets it wrong.",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "order_line_id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sku": {
+            "type": ["string", "null"]
+          },
+          "product_id": {
+            "type": ["integer", "null"]
+          },
+          "variant_id": {
+            "type": ["integer", "null"]
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ReturnReason"
+          },
+          "returnable_quantity": {
+            "type": "integer",
+            "description": "What the host said was still returnable on the day it was asked for. Kept as evidence, not recomputed."
+          },
+          "requested_quantity": {
+            "type": "integer"
+          },
+          "approved_quantity": {
+            "type": "integer"
+          },
+          "received_quantity": {
+            "type": "integer"
+          },
+          "restockable_quantity": {
+            "type": "integer"
+          },
+          "rejected_quantity": {
+            "type": "integer"
+          },
+          "outstanding_quantity": {
+            "type": "integer",
+            "description": "Authorised minus received."
+          },
+          "uninspected_quantity": {
+            "type": "integer",
+            "description": "Received minus everything given a disposition."
+          },
+          "shortfall_quantity": {
+            "type": "integer",
+            "description": "What was authorised and never turned up. An ordinary event, not an error."
+          }
+        }
+      },
+      "Refund": {
+        "type": "object",
+        "description": "Money that went back: an amount and a reference. No status, because a row exists only when the money moved; no balance, because this module holds no line prices.",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RefundKind"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "tax": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tax_rate_bp": {
+            "type": ["integer", "null"]
+          },
+          "reference": {
+            "type": ["string", "null"],
+            "description": "Opaque. Never published to a shopper."
+          },
+          "actor_id": {
+            "type": ["integer", "null"]
+          }
+        }
+      },
+      "CustomerReturn": {
+        "type": "object",
+        "description": "The shopper's view. Not the operator's response with fields blanked — a different schema, so that adding something to the operator's view cannot leak it by default.",
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "type": "string"
+          },
+          "order_id": {
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReturnStatus"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "exponent": {
+            "type": "integer"
+          },
+          "goods_due_by": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "refunded": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerLine"
+            }
+          }
+        }
+      },
+      "CustomerLine": {
+        "type": "object",
+        "description": "What the shopper asked for and what has happened to it. The two inspection counters are absent: a disposition is the merchant's judgement, reached at a desk and often before anyone has spoken to the shopper, and a self-service page is not the merchant.",
+        "additionalProperties": false,
+        "properties": {
+          "order_line_id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sku": {
+            "type": ["string", "null"]
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ReturnReason"
+          },
+          "requested_quantity": {
+            "type": "integer"
+          },
+          "approved_quantity": {
+            "type": "integer"
+          },
+          "received_quantity": {
+            "type": "integer"
+          },
+          "outstanding_quantity": {
+            "type": "integer"
+          }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "required": ["message"],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "The module's own words wherever the refusal is the module's. Nothing here rewrites them, and no client should match on them: the status is the contract."
+          }
+        }
+      }
+    },
+    "responses": {
+      "StaffReturn": {
+        "description": "The return, as an operator sees it.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": ["data"],
+              "properties": {
+                "data": {
+                  "$ref": "#/components/schemas/StaffReturn"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Unauthenticated": {
+        "description": "No actor. Every operation resolves one itself, so this is answered even by a deployment that configured no guard.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "The credential is the problem: a missing scope, an ability the deployment has not granted, or a shopper the host resolved nothing for. It names no return, so it confirms nothing about one.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "The one answer to every miss — no such return, somebody else's, or another team's. Identical in status and in body, so a guess learns nothing from having been wrong.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "The request is fine and the resource is in a state that refuses it: a move the machine does not have, goods against a return not open to them, more delivered than was authorised, money against a return that has taken delivery of nothing. Nothing in the body fixes any of those.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Unprocessable": {
+        "description": "The request is well-formed and the rules say no, and a different body would be accepted: more asked back than the host said was returnable, a line this return never named, a field a caller is not entitled to state.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "TooManyRequests": {
+        "description": "The limiter. On this API it is a security control rather than a capacity one: identical answers make guessing an authorisation number uninformative, and this is what makes it slow.",
+        "headers": {
+          "Retry-After": {
+            "schema": {
+              "type": "integer"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      }
+    }
+  }
+}
